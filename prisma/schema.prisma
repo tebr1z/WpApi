@@ -1,0 +1,105 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SubscriptionStatus {
+  active
+  expired
+  cancelled
+}
+
+enum MessageLogStatus {
+  sent
+  failed
+}
+
+enum MessageLogType {
+  manual
+  auto
+  scheduled
+}
+
+enum ScheduledMessageStatus {
+  pending
+  sent
+}
+
+model Subscription {
+  id           String               @id @default(uuid()) @db.Uuid
+  userId       String
+  phone        String
+  startDate    DateTime
+  /// Bitmə yoxdursa (aylıq xatırlatma üçün) null ola bilər
+  endDate      DateTime?
+  status       SubscriptionStatus   @default(active)
+  /// Köhnə məntiq: bitməyə neçə gün qalmış xatırlatma
+  reminderDays Int                  @default(3)
+  /// Köhnə / tək mesaj (köhnə aylıq gün və ya bitmə məntiqi üçün)
+  reminderMessage     String         @default("") @db.Text
+  /// Bitmə rejimində 1–3 mesaj; sonsuz aylıqda fırlanma üçün də eyni sahələr
+  reminderMessage1    String         @default("") @db.Text
+  reminderMessage2    String         @default("") @db.Text
+  reminderMessage3    String         @default("") @db.Text
+  /// Bitmə gününün təqvim günündən neçə gün əvvəl (0 = bitmə günü)
+  reminder1DaysBefore Int            @default(3)
+  reminder1Time       String         @default("09:00")
+  reminder2DaysBefore Int            @default(1)
+  reminder2Time       String         @default("12:00")
+  reminder3DaysBefore Int            @default(0)
+  reminder3Time       String         @default("22:00")
+  /// Sonsuz aylıq rejimdə növbəti billing dövrü üçün slot göndərilmə izləməsi
+  recurringSlot1BillingAt DateTime?
+  recurringSlot2BillingAt DateTime?
+  recurringSlot3BillingAt DateTime?
+  reminderSlot1SentAt DateTime?
+  reminderSlot2SentAt DateTime?
+  reminderSlot3SentAt DateTime?
+  /// true: bitmə yoxdursa — başlanğıcdan hər ay (24.02 → 24.03 → …) sonsuz xatırlatma
+  staggeredMonthlyFromStart Boolean  @default(false)
+  /// true: bitmə tarixi var — yuxarıdakı günlər/saatlar üzrə xatırlatmalar
+  endingSoon531       Boolean        @default(false)
+  /// Hər ayın bu günü (1–31); yalnız köhnə təqvim rejimi
+  monthlyReminderDay  Int?
+  /// Sonsuz aylıq rejimdə fırlanma üçün; bitmə+531 rejimində istifadə olunmur
+  maxReminders        Int            @default(3)
+  remindersSent       Int            @default(0)
+  lastReminderSentAt  DateTime?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  @@index([userId])
+  @@index([endDate])
+  @@index([status])
+}
+
+model MessageLog {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String
+  phone     String
+  message   String           @db.Text
+  status    MessageLogStatus
+  type      MessageLogType
+  sentAt    DateTime
+  createdAt DateTime         @default(now())
+
+  @@index([userId])
+  @@index([sentAt])
+  @@index([type])
+}
+
+model ScheduledMessage {
+  id        String                 @id @default(uuid()) @db.Uuid
+  phone     String
+  message   String                 @db.Text
+  sendDate  DateTime
+  status    ScheduledMessageStatus @default(pending)
+  createdAt DateTime               @default(now())
+
+  @@index([sendDate])
+  @@index([status])
+}
