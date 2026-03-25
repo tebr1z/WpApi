@@ -2,9 +2,10 @@ const cron = require('node-cron');
 
 const subscriptionService = require('../services/subscription.service');
 
-const { sendWhatsAppMessage } = require('../services/whatsapp.service');
+const { sendWhatsAppMessage, waSessionKeyForUser } = require('../services/whatsapp.service');
 
 const { createMessageLog } = require('../services/messageLog.service');
+const { sendSubscriptionEmailIfEnabled } = require('../services/subscriptionEmail.service');
 
 
 
@@ -49,13 +50,17 @@ function startSubscriptionEndingSlotsCron() {
 
           try {
 
-            await sendWhatsAppMessage(sub.phone, text);
+            await sendWhatsAppMessage(sub.phone, text, waSessionKeyForUser(sub.ownerUserId));
+            await sendSubscriptionEmailIfEnabled(sub, text).catch((e) => {
+              console.error('[cron] Ending slot email failed:', e.message);
+            });
 
             await subscriptionService.markReminderSlotSent(sub.id, slot);
 
             await createMessageLog({
 
               userId: sub.userId,
+              ownerUserId: sub.ownerUserId,
 
               phone: sub.phone,
 
@@ -78,6 +83,7 @@ function startSubscriptionEndingSlotsCron() {
             await createMessageLog({
 
               userId: sub.userId,
+              ownerUserId: sub.ownerUserId,
 
               phone: sub.phone,
 
@@ -100,10 +106,14 @@ function startSubscriptionEndingSlotsCron() {
           const text = subscriptionService.getTextForSlot(sub, slot);
           const sentAt = new Date();
           try {
-            await sendWhatsAppMessage(sub.phone, text);
+            await sendWhatsAppMessage(sub.phone, text, waSessionKeyForUser(sub.ownerUserId));
+            await sendSubscriptionEmailIfEnabled(sub, text).catch((e) => {
+              console.error('[cron] Recurring slot email failed:', e.message);
+            });
             await subscriptionService.markRecurringSlotSent(sub.id, slot, nextBillingAt);
             await createMessageLog({
               userId: sub.userId,
+              ownerUserId: sub.ownerUserId,
               phone: sub.phone,
               message: text,
               status: 'sent',
@@ -115,6 +125,7 @@ function startSubscriptionEndingSlotsCron() {
             console.error(`[cron] Recurring slot ${slot} failed ${sub.phone}:`, e.message);
             await createMessageLog({
               userId: sub.userId,
+              ownerUserId: sub.ownerUserId,
               phone: sub.phone,
               message: text,
               status: 'failed',

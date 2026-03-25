@@ -1,6 +1,6 @@
 const cron = require('node-cron');
 const scheduledMessageService = require('../services/scheduledMessage.service');
-const { sendWhatsAppMessage } = require('../services/whatsapp.service');
+const { sendWhatsAppMessage, waSessionKeyForUser } = require('../services/whatsapp.service');
 const { createMessageLog } = require('../services/messageLog.service');
 
 /**
@@ -13,9 +13,10 @@ function startScheduledMessagesCron() {
       for (const sm of due) {
         const sentAt = new Date();
         try {
-          await sendWhatsAppMessage(sm.phone, sm.message);
+          await sendWhatsAppMessage(sm.phone, sm.message, waSessionKeyForUser(sm.ownerUserId));
           await scheduledMessageService.markSent(sm.id);
           await createMessageLog({
+            ownerUserId: sm.ownerUserId,
             userId: 'scheduled',
             phone: sm.phone,
             message: sm.message,
@@ -26,6 +27,7 @@ function startScheduledMessagesCron() {
         } catch (e) {
           console.error(`[cron] Scheduled send failed ${sm.id}:`, e.message);
           await createMessageLog({
+            ownerUserId: sm.ownerUserId,
             userId: 'scheduled',
             phone: sm.phone,
             message: sm.message,

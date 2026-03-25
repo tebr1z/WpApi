@@ -23,8 +23,8 @@ async function markSent(id) {
 }
 
 async function listScheduled(query = {}) {
-  const { status, limit = 100, offset = 0 } = query;
-  const where = {};
+  const { ownerUserId, status, limit = 100, offset = 0 } = query;
+  const where = { ownerUserId };
   if (status === 'pending' || status === 'sent') {
     where.status = status;
   }
@@ -42,8 +42,8 @@ async function listScheduled(query = {}) {
   return { items, total };
 }
 
-async function deleteScheduledMessage(id) {
-  const result = await prisma.scheduledMessage.deleteMany({ where: { id } });
+async function deleteScheduledMessage(id, ownerUserId) {
+  const result = await prisma.scheduledMessage.deleteMany({ where: { id, ownerUserId } });
   if (result.count === 0) {
     throw new AppError('Planlaşdırılmış mesaj tapılmadı', 404);
   }

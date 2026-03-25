@@ -7,6 +7,31 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  email        String   @unique
+  phone        String
+  passwordHash String
+  role         String   @default("user")
+  /// Tək master admin — OTP yalnız bu hesabın WhatsApp nömrəsi ilə eyni qeydiyyatda
+  isMasterAdmin Boolean @default(false)
+  /// Son uğurlu WhatsApp Web qoşulması (JWT çıxışı ilə silinmir)
+  whatsappLinkedAt DateTime?
+  /// Son məlum nömrə (yalnız göstərim; tokenlər .wwebjs_auth-dadır)
+  whatsappPhoneE164  String?
+  /// Panel WhatsApp nömrəsi ilə eyni nömrə ilə qeydiyyat: OTP təsdiqlənənə qədər null
+  phoneVerifiedAt   DateTime?
+  phoneOtpHash      String?
+  phoneOtpExpiresAt DateTime?
+  /// SMTP ilə (master admin MailSetting) təsdiqlənənə qədər QR / WhatsApp API bloklanır (master admin istisna)
+  emailVerifiedAt   DateTime?
+  emailOtpHash      String?
+  emailOtpExpiresAt DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
 enum SubscriptionStatus {
   active
   expired
@@ -31,8 +56,14 @@ enum ScheduledMessageStatus {
 
 model Subscription {
   id           String               @id @default(uuid()) @db.Uuid
+  ownerUserId  String               @db.Uuid
   userId       String
   phone        String
+  /// Hansı WhatsApp session/hesabla göndərilsin
+  senderSessionKey String           @default("default")
+  /// Emailə də xatırlatma göndərilsin
+  emailEnabled Boolean              @default(false)
+  recipientEmail String?
   startDate    DateTime
   /// Bitmə yoxdursa (aylıq xatırlatma üçün) null ola bilər
   endDate      DateTime?
@@ -79,6 +110,7 @@ model Subscription {
 
 model MessageLog {
   id        String           @id @default(uuid()) @db.Uuid
+  ownerUserId String         @db.Uuid
   userId    String
   phone     String
   message   String           @db.Text
@@ -94,7 +126,9 @@ model MessageLog {
 
 model ScheduledMessage {
   id        String                 @id @default(uuid()) @db.Uuid
+  ownerUserId String               @db.Uuid
   phone     String
+  senderSessionKey String          @default("default")
   message   String                 @db.Text
   sendDate  DateTime
   status    ScheduledMessageStatus @default(pending)
@@ -102,4 +136,20 @@ model ScheduledMessage {
 
   @@index([sendDate])
   @@index([status])
+}
+
+model MailSetting {
+  /// Singleton row (id=1)
+  id        String   @id @db.Uuid
+  ownerUserId String @unique @db.Uuid
+  enabled   Boolean  @default(true)
+  host      String?
+  port      Int?
+  secure    Boolean  @default(false)
+  user      String?
+  pass      String?
+  fromName  String?
+  fromEmail String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }

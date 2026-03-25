@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   deleteScheduledMessage,
   fetchScheduledMessages,
+  sendEmailMessage,
   sendManualMessage,
   scheduleMessage
 } from '../services/api';
@@ -12,11 +13,22 @@ import { ScheduledMessagesTable } from '../components/ScheduledMessagesTable';
 import { toIsoFromLocalInput } from '../utils/format';
 
 export default function Messages() {
-  const [manual, setManual] = useState({ userId: '', phone: '', message: '' });
-  const [sched, setSched] = useState({ phone: '', message: '', sendDate: '' });
+  const [manual, setManual] = useState({
+    userId: '',
+    phone: '',
+    message: ''
+  });
+  const [sched, setSched] = useState({
+    phone: '',
+    message: '',
+    sendDate: ''
+  });
   const [msgManual, setMsgManual] = useState('');
+  const [emailForm, setEmailForm] = useState({ toEmail: '', subject: '', message: '' });
+  const [emailStatus, setEmailStatus] = useState('');
   const [msgSched, setMsgSched] = useState('');
   const [loadingM, setLoadingM] = useState(false);
+  const [loadingE, setLoadingE] = useState(false);
   const [loadingS, setLoadingS] = useState(false);
 
   const [scheduledItems, setScheduledItems] = useState([]);
@@ -25,7 +37,6 @@ export default function Messages() {
   const [statusFilter, setStatusFilter] = useState('');
   const [listRefreshing, setListRefreshing] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
-
   const loadScheduled = useCallback(async () => {
     try {
       const params = { limit: 200, offset: 0 };
@@ -84,12 +95,31 @@ export default function Messages() {
         sendDate: iso
       });
       setMsgSched('Planlaşdırıldı.');
-      setSched({ phone: '', message: '', sendDate: '' });
+      setSched((s) => ({ ...s, phone: '', message: '', sendDate: '' }));
       await loadScheduled();
     } catch (e) {
       setMsgSched(e.message);
     } finally {
       setLoadingS(false);
+    }
+  };
+
+  const submitEmail = async (e) => {
+    e.preventDefault();
+    setEmailStatus('');
+    setLoadingE(true);
+    try {
+      await sendEmailMessage({
+        toEmail: emailForm.toEmail.trim(),
+        subject: emailForm.subject.trim(),
+        message: emailForm.message.trim()
+      });
+      setEmailStatus('Email göndərildi.');
+      setEmailForm((f) => ({ ...f, message: '' }));
+    } catch (e2) {
+      setEmailStatus(e2.message);
+    } finally {
+      setLoadingE(false);
     }
   };
 
@@ -142,6 +172,9 @@ export default function Messages() {
                 placeholder="994501234567"
               />
             </div>
+            <p className="text-xs text-slate-500">
+              Göndərmə panel hesabınıza qoşulmuş tək WhatsApp nömrənizdən olacaq (Dashboard → WhatsApp qoşulması).
+            </p>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Mesaj</label>
               <textarea
@@ -173,6 +206,9 @@ export default function Messages() {
                 placeholder="994501234567"
               />
             </div>
+            <p className="text-xs text-slate-500">
+              Planlaşdırılmış mesaj da eyni qoşulmuş WhatsApp hesabından gedəcək.
+            </p>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Mesaj</label>
               <textarea
@@ -198,6 +234,52 @@ export default function Messages() {
             )}
             <Button type="submit" disabled={loadingS} className="w-full">
               {loadingS ? 'Saxlanır…' : 'Planlaşdır'}
+            </Button>
+          </form>
+        </Card>
+      </div>
+
+      <div className="mt-8">
+        <Card title="Mail göndərmə">
+          <form onSubmit={submitEmail} className="space-y-4">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Alıcı email</label>
+              <input
+                required
+                type="email"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                value={emailForm.toEmail}
+                onChange={(e) => setEmailForm((f) => ({ ...f, toEmail: e.target.value }))}
+                placeholder="example@company.com"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Mövzu</label>
+              <input
+                required
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                value={emailForm.subject}
+                onChange={(e) => setEmailForm((f) => ({ ...f, subject: e.target.value }))}
+                placeholder="Xatırlatma"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Mesaj</label>
+              <textarea
+                required
+                rows={5}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                value={emailForm.message}
+                onChange={(e) => setEmailForm((f) => ({ ...f, message: e.target.value }))}
+              />
+            </div>
+            {emailStatus && (
+              <p className={`text-sm ${emailStatus.includes('göndərildi') ? 'text-emerald-700' : 'text-red-600'}`}>
+                {emailStatus}
+              </p>
+            )}
+            <Button type="submit" disabled={loadingE}>
+              {loadingE ? 'Göndərilir…' : 'Mail göndər'}
             </Button>
           </form>
         </Card>

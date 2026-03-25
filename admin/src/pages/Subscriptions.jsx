@@ -3,6 +3,7 @@ import {
   createSubscription,
   deleteSubscription,
   fetchSubscriptions,
+  fetchWhatsAppSessions,
   sendSubscriptionReminder,
   updateSubscription
 } from '../services/api';
@@ -26,6 +27,8 @@ const emptyForm = () => ({
   startDate: '',
   endDate: '',
   noEndDate: false,
+  emailEnabled: false,
+  recipientEmail: '',
   reminderMessage1: '',
   reminderMessage2: '',
   reminderMessage3: '',
@@ -47,6 +50,8 @@ function rowToEditForm(row) {
     startDate: isoToLocalInput(row.startDate),
     endDate: row.endDate ? isoToLocalInput(row.endDate) : '',
     noEndDate: !hasEnd,
+    emailEnabled: !!row.emailEnabled,
+    recipientEmail: row.recipientEmail || '',
     reminderMessage1: row.reminderMessage1 ?? '',
     reminderMessage2: row.reminderMessage2 ?? '',
     reminderMessage3: row.reminderMessage3 ?? '',
@@ -142,6 +147,7 @@ export default function Subscriptions() {
 
   const [sendingId, setSendingId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const [waSessions, setWaSessions] = useState([]);
 
   const load = useCallback(async () => {
     setError('');
@@ -156,15 +162,30 @@ export default function Subscriptions() {
     }
   }, []);
 
+  const loadSessions = useCallback(async () => {
+    try {
+      const rows = await fetchWhatsAppSessions();
+      setWaSessions(Array.isArray(rows) ? rows : []);
+    } catch {
+      setWaSessions([]);
+    }
+  }, []);
+
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    loadSessions();
+  }, [loadSessions]);
 
   function buildPayload(f) {
     const endIso = f.noEndDate ? null : toIsoFromLocalInput(f.endDate);
     return {
       userId: f.userId.trim(),
       phone: f.phone.trim(),
+      emailEnabled: !!f.emailEnabled,
+      recipientEmail: f.emailEnabled ? (f.recipientEmail || '').trim() || null : null,
       startDate: toIsoFromLocalInput(f.startDate),
       endDate: endIso,
       reminderMessage1: (f.reminderMessage1 || '').trim(),
@@ -185,6 +206,9 @@ export default function Subscriptions() {
   const validateBeforeSubmit = (f) => {
     if (!f.noEndDate && !f.endDate) {
       return 'Bitmə tarixi seçin və ya "Bitmə yoxdur" işarələyin.';
+    }
+    if (f.emailEnabled && !String(f.recipientEmail || '').trim()) {
+      return 'Mail aktivdirsə alıcı email doldurulmalıdır.';
     }
     return '';
   };
@@ -280,6 +304,7 @@ export default function Subscriptions() {
   };
 
   const hasEndForm = !form.noEndDate;
+  const waPanel = waSessions[0] || null;
 
   if (loading) {
     return (
@@ -293,7 +318,7 @@ export default function Subscriptions() {
     <div>
       <PageHeader
         title="Abunəliklər"
-        subtitle="Bitmə: gün + saat ilə xatırlatmalar; bitmə yox: ayın seçilən günündə aylıq"
+        subtitle="Bitmə: gün + saat slotları; bitmə yox: hər ay üçün eyni slot qaydası"
         onRefresh={() => {
           setRefreshing(true);
           load();
@@ -355,6 +380,32 @@ export default function Subscriptions() {
                   placeholder="994501234567"
                 />
               </div>
+              <p className="text-xs text-slate-500">
+                Xatırlatmalar panel hesabınıza qoşulmuş tək WhatsApp nömrənizdən göndərilir (
+                {waPanel?.phoneNumber ? `+${waPanel.phoneNumber}` : 'Dashboard-da QR ilə qoşun'}
+                {waPanel?.ready ? ', hazır' : ''}).
+              </p>
+              <label className="flex items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={!!form.emailEnabled}
+                  onChange={(e) => setForm((f) => ({ ...f, emailEnabled: e.target.checked }))}
+                />
+                Mailə də xatırlatma göndər
+              </label>
+              {form.emailEnabled && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Alıcı email</label>
+                  <input
+                    type="email"
+                    required
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                    value={form.recipientEmail}
+                    onChange={(e) => setForm((f) => ({ ...f, recipientEmail: e.target.value }))}
+                    placeholder="example@company.com"
+                  />
+                </div>
+              )}
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600">Başlanğıc</label>
                 <input
@@ -442,6 +493,8 @@ export default function Subscriptions() {
                     <tr className="border-b border-slate-100 text-slate-500">
                       <th className="pb-2 pr-2 font-medium">User</th>
                       <th className="pb-2 pr-2 font-medium">Telefon</th>
+                      <th className="pb-2 pr-2 font-medium">WhatsApp (hesabınız)</th>
+                      <th className="pb-2 pr-2 font-medium">Mail</th>
                       <th className="pb-2 pr-2 font-medium">Rejim</th>
                       <th className="pb-2 pr-2 font-medium">Xatırlatma 1/2/3</th>
                       <th className="pb-2 pr-2 font-medium">Başlanğıc</th>
@@ -457,6 +510,15 @@ export default function Subscriptions() {
                           {row.userId}
                         </td>
                         <td className="py-3 pr-2">{row.phone}</td>
+                        <td className="py-3 pr-2 text-xs text-slate-600">
+                          {waPanel?.phoneNumber ? `+${waPanel.phoneNumber}` : '—'}{' '}
+                          <span className="text-slate-400">
+                            ({waPanel?.ready ? 'hazır' : 'qoşulmayıb'})
+                          </span>
+                        </td>
+                        <td className="py-3 pr-2 text-xs text-slate-600">
+                          {row.emailEnabled ? row.recipientEmail || 'aktiv' : '—'}
+                        </td>
                         <td className="py-3 pr-2 text-slate-600">
                           {row.endingSoon531
                             ? 'Bitmə (slotlar)'
@@ -569,6 +631,33 @@ export default function Subscriptions() {
                   onChange={(e) => setSettingsForm((f) => ({ ...f, phone: e.target.value }))}
                 />
               </div>
+              <p className="text-xs text-slate-500">
+                Xatırlatmalar həmişə hesabınıza qoşulmuş WhatsApp nömrənizdən göndərilir.
+              </p>
+              <label className="flex items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={!!settingsForm.emailEnabled}
+                  onChange={(e) =>
+                    setSettingsForm((f) => ({ ...f, emailEnabled: e.target.checked }))
+                  }
+                />
+                Mailə də xatırlatma göndər
+              </label>
+              {settingsForm.emailEnabled && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">Alıcı email</label>
+                  <input
+                    type="email"
+                    required
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                    value={settingsForm.recipientEmail}
+                    onChange={(e) =>
+                      setSettingsForm((f) => ({ ...f, recipientEmail: e.target.value }))
+                    }
+                  />
+                </div>
+              )}
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600">Başlanğıc</label>
                 <input

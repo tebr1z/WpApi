@@ -1,28 +1,51 @@
 const express = require('express');
 const store = require('../../data/store');
+const { requireAuth, requireEmailVerified } = require('../middleware/auth.middleware');
 const {
   isReady,
   getQrState,
+  listSessions,
+  initWhatsAppClient,
+  waSessionKeyForUser,
   sendWhatsAppMessage,
   sendWhatsAppMedia,
   requestNewQr
 } = require('../services/whatsapp.service');
 
 const router = express.Router();
+router.use(requireAuth);
 const CAMPAIGN_DELAY_MS = parseInt(process.env.CAMPAIGN_DELAY_MS || '2000', 10);
 
-router.get('/qr', (req, res) => {
-  const state = getQrState();
-  if (state.ready) return res.json({ ready: true, qr: null, loading: null });
-  res.json({ ready: false, qr: state.qr, loading: state.loading });
+router.get('/qr', requireEmailVerified, (req, res) => {
+  const sessionKey = waSessionKeyForUser(req.user.id);
+  initWhatsAppClient(sessionKey);
+  const state = getQrState(sessionKey);
+  if (state.ready) {
+    return res.json({ ready: true, qr: null, qrRaw: null, loading: null });
+  }
+  res.json({ ready: false, qr: state.qr, qrRaw: state.qrRaw, loading: state.loading });
 });
 
-router.get('/status', (req, res) => {
-  res.json({ ready: isReady() });
+router.get('/status', requireEmailVerified, (req, res) => {
+  const sessionKey = waSessionKeyForUser(req.user.id);
+  initWhatsAppClient(sessionKey);
+  res.json({ ready: isReady(sessionKey) });
 });
 
-router.post('/send', async (req, res) => {
-  if (!isReady()) {
+router.get('/wa/sessions', requireEmailVerified, async (req, res) => {
+  const data = await listSessions(req.user.id);
+  res.json({ ok: true, data });
+});
+
+router.post('/wa/sessions', requireEmailVerified, (req, res) => {
+  const key = waSessionKeyForUser(req.user.id);
+  initWhatsAppClient(key);
+  res.status(201).json({ ok: true });
+});
+
+router.post('/send', requireEmailVerified, async (req, res) => {
+  const sessionKey = waSessionKeyForUser(req.user.id);
+  if (!isReady(sessionKey)) {
     return res.status(503).json({ ok: false, error: 'WhatsApp hələ hazır deyil.' });
   }
   const { number, message } = req.body;
@@ -30,20 +53,21 @@ router.post('/send', async (req, res) => {
     return res.status(400).json({ ok: false, error: 'number və message tələb olunur' });
   }
   try {
-    const { chatId } = await sendWhatsAppMessage(number, message);
+    const { chatId } = await sendWhatsAppMessage(number, message, sessionKey);
     res.json({ ok: true, message: 'Mesaj göndərildi.', to: chatId });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
 });
 
-router.post('/new-qr', async (req, res) => {
+router.post('/new-qr', requireEmailVerified, async (req, res) => {
   res.json({ ok: true, message: 'Yeni QR hazırlanır.' });
-  requestNewQr().catch(console.error);
+  requestNewQr(waSessionKeyForUser(req.user.id)).catch(console.error);
 });
 
-router.post('/send-file', async (req, res) => {
-  if (!isReady()) {
+router.post('/send-file', requireEmailVerified, async (req, res) => {
+  const sessionKey = waSessionKeyForUser(req.user.id);
+  if (!isReady(sessionKey)) {
     return res.status(503).json({ ok: false, error: 'WhatsApp hələ hazır deyil.' });
   }
   const { number, caption, fileUrl } = req.body;
@@ -51,7 +75,7 @@ router.post('/send-file', async (req, res) => {
     return res.status(400).json({ ok: false, error: 'number və fileUrl tələb olunur' });
   }
   try {
-    const { chatId } = await sendWhatsAppMedia(number, fileUrl, caption);
+    const { chatId } = await sendWhatsAppMedia(number, fileUrl, caption, sessionKey);
     res.json({ ok: true, message: 'Fayl göndərildi.', to: chatId });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
@@ -127,8 +151,9 @@ router.delete('/categories/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
-router.post('/campaign/send', async (req, res) => {
-  if (!isReady()) {
+router.post('/campaign/send', requireEmailVerified, async (req, res) => {
+  const sessionKey = waSessionKeyForUser(req.user.id);
+  if (!isReady(sessionKey)) {
     return res.status(503).json({ ok: false, error: 'WhatsApp hələ hazır deyil.' });
   }
   const { categoryId, customerIds, message } = req.body;
@@ -158,7 +183,7 @@ router.post('/campaign/send', async (req, res) => {
   (async () => {
     for (const c of customers) {
       try {
-        await sendWhatsAppMessage(c.number, message);
+        await sendWhatsAppMessage(c.number, message, sessionKey);
       } catch (err) {
         console.error(`Kampaniya xəta ${c.number}:`, err.message);
       }

@@ -5,8 +5,9 @@ async function createMessageLog(data) {
 }
 
 async function listMessageLogs(query = {}) {
-  const { userId, limit = 100, offset = 0 } = query;
-  const where = userId ? { userId } : {};
+  const { ownerUserId, userId, limit = 100, offset = 0 } = query;
+  const where = { ownerUserId };
+  if (userId) where.userId = userId;
   const [items, total] = await Promise.all([
     prisma.messageLog.findMany({
       where,

@@ -1,9 +1,37 @@
 const { z } = require('zod');
 
+const authRegisterSchema = z.object({
+  name: z.string().min(2),
+  email: z.string().email(),
+  phone: z.string().min(5),
+  password: z.string().min(6)
+});
+
+const authLoginSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(1)
+});
+
+const authVerifyPhoneSchema = z.object({
+  email: z.string().email(),
+  code: z.string().min(4).max(8)
+});
+
+const authResendPhoneOtpSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(1)
+});
+
+const authVerifyEmailSchema = z.object({
+  code: z.string().regex(/^\d{4}$/, '4 rəqəmli kod daxil edin')
+});
+
 const subscriptionCreateSchema = z
   .object({
     userId: z.string().min(1),
     phone: z.string().min(5),
+    emailEnabled: z.boolean().optional().default(false),
+    recipientEmail: z.union([z.string().email(), z.null()]).optional(),
     startDate: z.coerce.date(),
     endDate: z.union([z.coerce.date(), z.null()]).optional(),
     status: z.enum(['active', 'expired', 'cancelled']).optional(),
@@ -41,6 +69,8 @@ const subscriptionUpdateSchema = z
   .object({
     userId: z.string().min(1).optional(),
     phone: z.string().min(5).optional(),
+    emailEnabled: z.boolean().optional(),
+    recipientEmail: z.union([z.string().email(), z.null()]).optional(),
     startDate: z.coerce.date().optional(),
     endDate: z.union([z.coerce.date(), z.null()]).optional(),
     status: z.enum(['active', 'expired', 'cancelled']).optional(),
@@ -74,6 +104,12 @@ const sendMessageSchema = z.object({
   message: z.string().min(1)
 });
 
+const sendEmailSchema = z.object({
+  toEmail: z.string().email(),
+  subject: z.string().min(1),
+  message: z.string().min(1)
+});
+
 const scheduleMessageSchema = z.object({
   phone: z.string().min(5),
   message: z.string().min(1),
@@ -100,14 +136,52 @@ const scheduledMessageIdParamsSchema = z.object({
   id: z.string().uuid()
 });
 
+const mailSettingUpdateSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    host: z.string().optional(),
+    port: z.coerce.number().int().min(1).max(65535).optional(),
+    secure: z.boolean().optional(),
+    user: z.string().optional(),
+    pass: z.string().optional(),
+    fromName: z.string().optional(),
+    fromEmail: z.union([z.string().email(), z.literal('')]).optional()
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: 'Ən azı bir sahə göndərin'
+  });
+
+const mailTestSchema = z.object({
+  toEmail: z.string().email()
+});
+
+const adminBroadcastSchema = z.object({
+  message: z.string().min(1),
+  phones: z.array(z.string().min(5)).min(1).max(2000)
+});
+
+const adminUserIdParamsSchema = z.object({
+  id: z.string().uuid()
+});
+
 module.exports = {
+  authRegisterSchema,
+  authLoginSchema,
+  authVerifyPhoneSchema,
+  authResendPhoneOtpSchema,
+  authVerifyEmailSchema,
   subscriptionCreateSchema,
   subscriptionUpdateSchema,
   subscriptionIdParamsSchema,
   sendMessageSchema,
+  sendEmailSchema,
   scheduleMessageSchema,
   messagesQuerySchema,
   expiringQuerySchema,
   scheduledListQuerySchema,
-  scheduledMessageIdParamsSchema
+  scheduledMessageIdParamsSchema,
+  mailSettingUpdateSchema,
+  mailTestSchema,
+  adminBroadcastSchema,
+  adminUserIdParamsSchema
 };

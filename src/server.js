@@ -5,7 +5,6 @@ ensureDatabaseUrl();
 
 const { prisma } = require('./lib/prisma');
 const { createApp } = require('./app');
-const { initWhatsAppClient } = require('./services/whatsapp.service');
 const { startAllCrons } = require('./cron');
 const { execSync } = require('child_process');
 const fs = require('fs');
@@ -38,7 +37,26 @@ async function bootstrap() {
   await prisma.$connect();
   console.log('[db] Prisma qoşuldu:', process.env.DATABASE_URL?.replace(/:[^:@]+@/, ':****@'));
 
-  initWhatsAppClient();
+  try {
+    const auth = require('./services/auth.service');
+    const m = await auth.resolveMasterAdminUser();
+    if (m) {
+      const wa = m.whatsappPhoneE164
+        ? `+${String(m.whatsappPhoneE164).replace(/\D/g, '')}`
+        : 'qoşulmayıb (Dashboard QR)';
+      console.log(`[master] ${m.email} — WhatsApp DB: ${wa}`);
+    } else {
+      console.warn(
+        '[master] MASTER_ADMIN_EMAIL=',
+        auth.getMasterAdminEmail(),
+        '→ DB-də istifadəçi yoxdur — npm run seed:admin və DATABASE_URL eyni DB olmalıdır'
+      );
+    }
+  } catch (e) {
+    console.warn('[master] yoxlama:', e.message);
+  }
+
+  /** WhatsApp initWhatsAppClient() burada ÇAĞIRILMIR — yalnız JWT ilə /api/qr (waSessionKeyForUser). */
   startAllCrons();
 
   const app = createApp();

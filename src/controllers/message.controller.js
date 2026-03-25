@@ -1,17 +1,22 @@
 const { asyncHandler } = require('../middleware/asyncHandler');
 const { AppError } = require('../utils/AppError');
 const { sendWhatsAppMessage } = require('../services/whatsapp.service');
+const { waSessionKeyForUser } = require('../services/whatsapp.service');
 const { createMessageLog, listMessageLogs } = require('../services/messageLog.service');
 const scheduledMessageService = require('../services/scheduledMessage.service');
+const mailSettingService = require('../services/mailSetting.service');
 
 const sendManual = asyncHandler(async (req, res) => {
   const { userId, phone, message } = req.body;
+  const ownerUserId = req.user.id;
   const sentAt = new Date();
+  const sessionKey = waSessionKeyForUser(ownerUserId);
 
   try {
-    await sendWhatsAppMessage(phone, message);
+    await sendWhatsAppMessage(phone, message, sessionKey);
     await createMessageLog({
       userId,
+      ownerUserId,
       phone,
       message,
       status: 'sent',
@@ -22,6 +27,7 @@ const sendManual = asyncHandler(async (req, res) => {
   } catch (err) {
     await createMessageLog({
       userId,
+      ownerUserId,
       phone,
       message,
       status: 'failed',
@@ -37,8 +43,11 @@ const sendManual = asyncHandler(async (req, res) => {
 
 const schedule = asyncHandler(async (req, res) => {
   const { phone, message, sendDate } = req.body;
+  const ownerUserId = req.user.id;
   const row = await scheduledMessageService.createScheduledMessage({
+    ownerUserId,
     phone,
+    senderSessionKey: waSessionKeyForUser(ownerUserId),
     message,
     sendDate,
     status: 'pending'
@@ -49,6 +58,7 @@ const schedule = asyncHandler(async (req, res) => {
 const listMessages = asyncHandler(async (req, res) => {
   const q = req.query;
   const result = await listMessageLogs({
+    ownerUserId: req.user.id,
     userId: q.userId,
     limit: q.limit,
     offset: q.offset
@@ -57,14 +67,29 @@ const listMessages = asyncHandler(async (req, res) => {
 });
 
 const listScheduled = asyncHandler(async (req, res) => {
-  const result = await scheduledMessageService.listScheduled(req.query);
-  res.json({ success: true, ...result });
+  const result = await scheduledMessageService.listScheduled({ ...req.query, ownerUserId: req.user.id });
+  const items = result.items.map((x) => {
+    const { senderSessionKey: _s, ...rest } = x;
+    return rest;
+  });
+  res.json({ success: true, ...result, items });
 });
 
 const deleteScheduled = asyncHandler(async (req, res) => {
   const { id } = req.params;
-  await scheduledMessageService.deleteScheduledMessage(id);
+  await scheduledMessageService.deleteScheduledMessage(id, req.user.id);
   res.json({ success: true, message: 'Planlaşdırılmış mesaj silindi.' });
 });
 
-module.exports = { sendManual, schedule, listMessages, listScheduled, deleteScheduled };
+const sendEmail = asyncHandler(async (req, res) => {
+  const { toEmail, subject, message } = req.body;
+  const setting = await mailSettingService.getMailSetting(req.user.id);
+  await mailSettingService.sendEmail(setting, {
+    toEmail,
+    subject,
+    text: message
+  });
+  res.json({ success: true, message: 'Email göndərildi.' });
+});
+
+module.exports = { sendManual, schedule, listMessages, listScheduled, deleteScheduled, sendEmail };

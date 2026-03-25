@@ -2,9 +2,10 @@ const cron = require('node-cron');
 
 const subscriptionService = require('../services/subscription.service');
 
-const { sendWhatsAppMessage } = require('../services/whatsapp.service');
+const { sendWhatsAppMessage, waSessionKeyForUser } = require('../services/whatsapp.service');
 
 const { createMessageLog } = require('../services/messageLog.service');
+const { sendSubscriptionEmailIfEnabled } = require('../services/subscriptionEmail.service');
 
 
 
@@ -14,11 +15,15 @@ async function sendLegacyReminder(sub, text) {
 
   try {
 
-    await sendWhatsAppMessage(sub.phone, text);
+    await sendWhatsAppMessage(sub.phone, text, waSessionKeyForUser(sub.ownerUserId));
+    await sendSubscriptionEmailIfEnabled(sub, text).catch((e) => {
+      console.error('[cron] Legacy email failed:', e.message);
+    });
 
     await createMessageLog({
 
       userId: sub.userId,
+      ownerUserId: sub.ownerUserId,
 
       phone: sub.phone,
 
@@ -41,6 +46,7 @@ async function sendLegacyReminder(sub, text) {
     await createMessageLog({
 
       userId: sub.userId,
+      ownerUserId: sub.ownerUserId,
 
       phone: sub.phone,
 
@@ -66,13 +72,17 @@ async function sendCountedReminder(sub, text) {
 
   try {
 
-    await sendWhatsAppMessage(sub.phone, text);
+    await sendWhatsAppMessage(sub.phone, text, waSessionKeyForUser(sub.ownerUserId));
+    await sendSubscriptionEmailIfEnabled(sub, text).catch((e) => {
+      console.error('[cron] Counted email failed:', e.message);
+    });
 
     await subscriptionService.incrementReminderStats(sub.id);
 
     await createMessageLog({
 
       userId: sub.userId,
+      ownerUserId: sub.ownerUserId,
 
       phone: sub.phone,
 
@@ -95,6 +105,7 @@ async function sendCountedReminder(sub, text) {
     await createMessageLog({
 
       userId: sub.userId,
+      ownerUserId: sub.ownerUserId,
 
       phone: sub.phone,
 

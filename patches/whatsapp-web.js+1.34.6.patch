@@ -1,0 +1,44 @@
+diff --git a/node_modules/whatsapp-web.js/src/Client.js b/node_modules/whatsapp-web.js/src/Client.js
+index f68491f..2138a09 100644
+--- a/node_modules/whatsapp-web.js/src/Client.js
++++ b/node_modules/whatsapp-web.js/src/Client.js
+@@ -373,14 +373,32 @@ class Client extends EventEmitter {
+         await this.inject();
+ 
+         this.pupPage.on('framenavigated', async (frame) => {
+-            if(frame.url().includes('post_logout=1') || this.lastLoggedOut) {
+-                this.emit(Events.DISCONNECTED, 'LOGOUT');
+-                await this.authStrategy.logout();
+-                await this.authStrategy.beforeBrowserInitialized();
+-                await this.authStrategy.afterBrowserInitialized();
+-                this.lastLoggedOut = false;
++            try {
++                if(frame.url().includes('post_logout=1') || this.lastLoggedOut) {
++                    this.emit(Events.DISCONNECTED, 'LOGOUT');
++                    await this.authStrategy.logout();
++                    await this.authStrategy.beforeBrowserInitialized();
++                    await this.authStrategy.afterBrowserInitialized();
++                    this.lastLoggedOut = false;
++                }
++                const maxInjectAttempts = 6;
++                for (let attempt = 1; attempt <= maxInjectAttempts; attempt++) {
++                    try {
++                        await this.inject();
++                        break;
++                    } catch (e) {
++                        const msg = e && e.message ? e.message : String(e);
++                        const transient = /execution context was destroyed|Target closed|Navigation|detached frame|Session closed|Protocol error/i.test(msg);
++                        if (!transient || attempt === maxInjectAttempts) {
++                            console.error('[WWebJS] inject after navigation failed:', msg);
++                            throw e;
++                        }
++                        await new Promise((r) => setTimeout(r, 400 + attempt * 350));
++                    }
++                }
++            } catch (e) {
++                console.error('[WWebJS] framenavigated:', e && e.message ? e.message : e);
+             }
+-            await this.inject();
+         });
+     }
+ 

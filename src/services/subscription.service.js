@@ -145,36 +145,43 @@ async function createSubscription(data) {
 
 
 
-async function getSubscriptionById(id) {
-
+async function getSubscriptionById(id, ownerUserId) {
+  if (ownerUserId) {
+    return prisma.subscription.findFirst({ where: { id, ownerUserId } });
+  }
   return prisma.subscription.findUnique({ where: { id } });
 
 }
 
 
 
-async function updateSubscription(id, data) {
-
+async function updateSubscription(id, data, ownerUserId) {
+  if (!ownerUserId) return prisma.subscription.update({ where: { id }, data });
+  const existing = await getSubscriptionById(id, ownerUserId);
+  if (!existing) throw new AppError('Abunəlik tapılmadı', 404);
   return prisma.subscription.update({ where: { id }, data });
 
 }
 
-async function deleteSubscription(id) {
+async function deleteSubscription(id, ownerUserId) {
+  if (!ownerUserId) return prisma.subscription.delete({ where: { id } });
+  const existing = await getSubscriptionById(id, ownerUserId);
+  if (!existing) throw new AppError('Abunəlik tapılmadı', 404);
   return prisma.subscription.delete({ where: { id } });
 }
 
 
 
-async function listSubscriptions() {
-
-  const rows = await prisma.subscription.findMany({ orderBy: { createdAt: 'desc' } });
+async function listSubscriptions(ownerUserId) {
+  const where = ownerUserId ? { ownerUserId } : undefined;
+  const rows = await prisma.subscription.findMany({ where, orderBy: { createdAt: 'desc' } });
   return rows.map((x) => attachRecurringCycleInfo(x, new Date()));
 
 }
 
 
 
-async function listExpiringWithinDays(days = 3) {
+async function listExpiringWithinDays(days = 3, ownerUserId) {
 
   const now = new Date();
 
@@ -190,6 +197,7 @@ async function listExpiringWithinDays(days = 3) {
 
     where: {
 
+      ...(ownerUserId ? { ownerUserId } : {}),
       status: 'active',
 
       endDate: { not: null, gte: now, lte: until }
@@ -458,9 +466,9 @@ async function markRecurringSlotSent(id, slot, nextBillingAt) {
 
 
 
-async function sendSubscriptionReminderNow(id) {
+async function sendSubscriptionReminderNow(id, ownerUserId) {
 
-  const sub = await prisma.subscription.findUnique({ where: { id } });
+  const sub = await getSubscriptionById(id, ownerUserId);
 
   if (!sub) throw new AppError('Abunəlik tapılmadı', 404);
 

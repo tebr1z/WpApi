@@ -7,6 +7,8 @@ const { sendWhatsAppMessage } = require('../services/whatsapp.service');
 const { createMessageLog } = require('../services/messageLog.service');
 
 const subscriptionService = require('../services/subscription.service');
+const { waSessionKeyForUser } = require('../services/whatsapp.service');
+const { sendSubscriptionEmailIfEnabled } = require('../services/subscriptionEmail.service');
 
 function normalizeNullableDate(value) {
   if (value == null || value === '') return null;
@@ -17,10 +19,16 @@ function normalizeNullableDate(value) {
   return d;
 }
 
+function toPublicSub(sub) {
+  const { senderSessionKey: _ignored, ...rest } = sub;
+  return rest;
+}
+
 
 const create = asyncHandler(async (req, res) => {
 
   const data = req.body;
+  const ownerUserId = req.user.id;
 
   const normalizedEndDate = normalizeNullableDate(data.endDate);
   const hasEnd = normalizedEndDate != null;
@@ -28,8 +36,13 @@ const create = asyncHandler(async (req, res) => {
   const sub = await subscriptionService.createSubscription({
 
     userId: data.userId,
+    ownerUserId,
 
     phone: data.phone,
+
+    senderSessionKey: waSessionKeyForUser(ownerUserId),
+    emailEnabled: Boolean(data.emailEnabled),
+    recipientEmail: data.recipientEmail || null,
 
     startDate: data.startDate,
 
@@ -69,7 +82,7 @@ const create = asyncHandler(async (req, res) => {
 
   });
 
-  res.status(201).json({ success: true, data: sub });
+  res.status(201).json({ success: true, data: toPublicSub(sub) });
 
 });
 
@@ -77,9 +90,9 @@ const create = asyncHandler(async (req, res) => {
 
 const list = asyncHandler(async (req, res) => {
 
-  const items = await subscriptionService.listSubscriptions();
+  const items = await subscriptionService.listSubscriptions(req.user.id);
 
-  res.json({ success: true, data: items });
+  res.json({ success: true, data: items.map((x) => toPublicSub(x)) });
 
 });
 
@@ -89,9 +102,9 @@ const expiring = asyncHandler(async (req, res) => {
 
   const days = req.query.days != null ? Number(req.query.days) : 3;
 
-  const items = await subscriptionService.listExpiringWithinDays(days);
+  const items = await subscriptionService.listExpiringWithinDays(days, req.user.id);
 
-  res.json({ success: true, data: items, days });
+  res.json({ success: true, data: items.map((x) => toPublicSub(x)), days });
 
 });
 
@@ -100,8 +113,16 @@ const expiring = asyncHandler(async (req, res) => {
 const update = asyncHandler(async (req, res) => {
 
   const { id } = req.params;
+  const ownerUserId = req.user.id;
 
   const body = { ...req.body };
+  delete body.senderSessionKey;
+  body.senderSessionKey = waSessionKeyForUser(ownerUserId);
+  if (body.emailEnabled !== undefined) body.emailEnabled = Boolean(body.emailEnabled);
+  if (body.recipientEmail !== undefined) {
+    const v = String(body.recipientEmail || '').trim();
+    body.recipientEmail = v || null;
+  }
 
   if (body.endDate !== undefined) {
     body.endDate = normalizeNullableDate(body.endDate);
@@ -116,15 +137,15 @@ const update = asyncHandler(async (req, res) => {
 
   }
 
-  const sub = await subscriptionService.updateSubscription(id, body);
+  const sub = await subscriptionService.updateSubscription(id, body, ownerUserId);
 
-  res.json({ success: true, data: sub });
+  res.json({ success: true, data: toPublicSub(sub) });
 
 });
 
 const remove = asyncHandler(async (req, res) => {
   const { id } = req.params;
-  await subscriptionService.deleteSubscription(id);
+  await subscriptionService.deleteSubscription(id, req.user.id);
   res.json({ success: true, message: 'Abunəlik silindi.' });
 });
 
@@ -133,8 +154,9 @@ const remove = asyncHandler(async (req, res) => {
 const sendReminder = asyncHandler(async (req, res) => {
 
   const { id } = req.params;
+  const ownerUserId = req.user.id;
 
-  const result = await subscriptionService.sendSubscriptionReminderNow(id);
+  const result = await subscriptionService.sendSubscriptionReminderNow(id, ownerUserId);
 
   const { sub, text, mode, slot } = result;
 
@@ -142,7 +164,10 @@ const sendReminder = asyncHandler(async (req, res) => {
 
   try {
 
-    await sendWhatsAppMessage(sub.phone, text);
+    await sendWhatsAppMessage(sub.phone, text, waSessionKeyForUser(ownerUserId));
+    await sendSubscriptionEmailIfEnabled(sub, text).catch((e) => {
+      console.error('[subscription email] send failed:', e.message);
+    });
 
     if (mode === 'ending' && slot != null) {
 
@@ -159,6 +184,7 @@ const sendReminder = asyncHandler(async (req, res) => {
     await createMessageLog({
 
       userId: sub.userId,
+      ownerUserId,
 
       phone: sub.phone,
 
@@ -179,6 +205,7 @@ const sendReminder = asyncHandler(async (req, res) => {
     await createMessageLog({
 
       userId: sub.userId,
+      ownerUserId,
 
       phone: sub.phone,
 

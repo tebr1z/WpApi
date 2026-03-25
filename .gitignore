@@ -1,6 +1,7 @@
 node_modules/
 .wwebjs_auth/
 .env
+admin/.env
 *.log
 prisma/dev.db
 prisma/dev.db-journal
